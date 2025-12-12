@@ -1,0 +1,52 @@
+trigger:
+  - main
+
+variables:
+  # define or override these in the pipeline UI or variable group
+  azureSubscription: 'YOUR-AZURE-SERVICE-CONNECTION'  # Azure DevOps service connection name
+  azureWebAppName: 'your-azure-webapp-name'           # Azure App Service name
+  resourceGroupName: 'your-resource-group'            # RG where web app lives (optional)
+  packagePath: 'target/*.jar'
+
+stages:
+  - stage: Build
+    displayName: Build
+    jobs:
+      - job: MavenBuild
+        displayName: 'Maven build'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: Maven@3
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'package'
+              options: '-DskipTests'             # remove if you want tests
+          - publish: $(System.DefaultWorkingDirectory)/target
+            artifact: drop
+
+  - stage: Deploy
+    displayName: Deploy
+    dependsOn: Build
+    jobs:
+      - deployment: DeployWeb
+        displayName: 'Deploy to Azure Web App'
+        environment: 'production'   # optional environment
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: drop
+
+                - task: AzureWebApp@1
+                  displayName: 'Deploy JAR to Azure Web App'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    appType: 'webAppLinux'                   # use webApp or webAppLinux depending on plan
+                    appName: $(azureWebAppName)
+                    package: '$(System.DefaultWorkingDirectory)/drop/$(packagePath)'
+                    runtimeStack: 'JAVA|17-java17'          # set to your Java runtime
+                    startupCommand: 'java -jar $(System.DefaultWorkingDirectory)/drop/target/*.jar'
